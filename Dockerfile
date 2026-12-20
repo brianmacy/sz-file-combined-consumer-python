@@ -80,8 +80,9 @@ RUN apt-get update \
  && apt-get -y clean \
  && rm -rf /var/lib/apt/lists/*
 
-# Install the driver as a regular package (pulls the abstract `senzing` SDK from
-# PyPI); the native binding `senzing_core` comes from the runtime image.
+# Install the driver as a regular package. It has no PyPI dependencies: the
+# Senzing Python SDK (`senzing`, `senzing_core`) comes from the senzingsdk-runtime
+# package under /opt/senzing/er/sdk/python (PYTHONPATH below).
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY sz_file_combined_consumer ./sz_file_combined_consumer

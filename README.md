@@ -27,13 +27,15 @@ redo tail. Here the same capacity flows to whichever work exists, and a batch
 
 ## Install
 
-The driver needs the Senzing runtime (`libSz` + the native Python binding
-`senzing_core`, shipped under `/opt/senzing/er/sdk/python` by
-`senzingsdk-tools`). The abstract `senzing` SDK comes from PyPI.
+The driver needs the Senzing runtime: `libSz` and the Senzing Python SDK
+(`senzing` and the native binding `senzing_core`), both shipped by the
+`senzingsdk-runtime` package under `/opt/senzing/er/sdk/python`. Nothing
+Senzing comes from PyPI; the `senzing` packages there are not the SDK that
+matches your installed engine.
 
 ```console
 pip install .                                    # or: pip install -e '.[dev]'
-export PYTHONPATH=/opt/senzing/er/sdk/python     # senzing_core (Linux runtime)
+export PYTHONPATH=/opt/senzing/er/sdk/python     # senzing + senzing_core (Linux runtime)
 export LD_LIBRARY_PATH=/opt/senzing/er/lib
 export SENZING_ENGINE_CONFIGURATION_JSON='{"PIPELINE":{...},"SQL":{"CONNECTION":"..."}}'
 ```
@@ -188,7 +190,9 @@ if the per-allocation mmap cost outweighs the RSS benefit. Do **not**
 ## Development
 
 ```console
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e '.[dev]' senzing-core
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e '.[dev]'
+# The Senzing Python SDK from the installed runtime, not from PyPI:
+echo /opt/senzing/er/sdk/python > "$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/senzing-sdk.pth"
 .venv/bin/ruff format --check . && .venv/bin/ruff check . && .venv/bin/mypy
 .venv/bin/pytest tests/unit                      # pure logic, no engine
 
