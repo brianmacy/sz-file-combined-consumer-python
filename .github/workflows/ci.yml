@@ -23,6 +23,20 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      # The Senzing Python SDK (`senzing`, `senzing_core`) comes from the
+      # senzingsdk-runtime package, not PyPI; a .pth file puts it on the path.
+      - name: Install Senzing SDK
+        uses: ./.github/actions/install-senzing
+        with:
+          # CI accepts the Senzing EULA to install the packages non-interactively.
+          accept-eula: I_ACCEPT_THE_SENZING_EULA
+
+      - name: Put the Senzing Python SDK on the path
+        run: |
+          purelib="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+          echo /opt/senzing/er/sdk/python > "$purelib/senzing-sdk.pth"
+          python -c 'import senzing; print("senzing from", senzing.__file__)'
+
       - name: Install package + dev tools
         run: python -m pip install -e '.[dev]'
 
@@ -52,6 +66,20 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
 
+      # The Senzing Python SDK (`senzing`, `senzing_core`) comes from the
+      # senzingsdk-runtime package, not PyPI; a .pth file puts it on the path.
+      - name: Install Senzing SDK
+        uses: ./.github/actions/install-senzing
+        with:
+          # CI accepts the Senzing EULA to install the packages non-interactively.
+          accept-eula: I_ACCEPT_THE_SENZING_EULA
+
+      - name: Put the Senzing Python SDK on the path
+        run: |
+          purelib="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+          echo /opt/senzing/er/sdk/python > "$purelib/senzing-sdk.pth"
+          python -c 'import senzing; print("senzing from", senzing.__file__)'
+
       - name: Install package + dev tools
         run: python -m pip install -e '.[dev]'
 
@@ -62,9 +90,9 @@ jobs:
     name: Integration tests (real engine, PostgreSQL)
     runs-on: ubuntu-latest
     container:
-      # Pinned (NOT :latest) for reproducibility; --user root so apt/pip can write.
-      image: senzing/senzingsdk-runtime:4.4.1
-      options: --user root
+      # A plain Debian 13 container; the Senzing packages are installed from the
+      # Senzing apt repository below, not taken from a Senzing-published image.
+      image: debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     services:
       postgres:
         image: postgres:16
@@ -85,7 +113,7 @@ jobs:
       SENZING_ENGINE_CONFIGURATION_JSON: >-
         {"PIPELINE":{"CONFIGPATH":"/etc/opt/senzing","RESOURCEPATH":"/opt/senzing/er/resources","SUPPORTPATH":"/opt/senzing/data"},"SQL":{"CONNECTION":"postgresql://senzing:senzing@postgres:5432:G2"}}
     steps:
-      # The runtime image ships without git; install it FIRST so checkout does a
+      # debian:13-slim ships without git; install it FIRST so checkout does a
       # real clone instead of the REST tarball fallback.
       - name: Install git + build prerequisites
         run: |
@@ -95,13 +123,19 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Senzing init tooling + Python
-        # senzingsdk-setup ships the schema DDL; senzingsdk-tools ships the
-        # Python native binding (senzing_core) under /opt/senzing/er/sdk/python.
+      # senzingsdk-setup ships the schema DDL; senzingsdk-tools ships the
+      # Python native binding (senzing_core) under /opt/senzing/er/sdk/python.
+      - name: Install Senzing SDK
+        uses: ./.github/actions/install-senzing
+        with:
+          packages: senzingsdk-runtime senzingsdk-setup senzingsdk-tools
+          # CI accepts the Senzing EULA to install the packages non-interactively.
+          accept-eula: I_ACCEPT_THE_SENZING_EULA
+
+      - name: Install PostgreSQL client + Python
         run: |
-          apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-            senzingsdk-setup senzingsdk-tools postgresql-client python3 python3-pip python3-venv
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            postgresql-client python3 python3-pip python3-venv
 
       - name: Initialize Senzing repository (schema DDL + default config)
         # Mirrors sz_init_postgresql-v4: apply the DDL with psql (slash-form libpq
@@ -160,6 +194,8 @@ jobs:
         run: |
           BUILD_ARGS=()
           for kv in ${{ matrix.args }}; do BUILD_ARGS+=(--build-arg "$kv"); done
+          # CI accepts the Senzing EULA so the image build can install the runtime.
+          BUILD_ARGS+=(--build-arg SENZING_ACCEPT_EULA=I_ACCEPT_THE_SENZING_EULA)
           docker build "${BUILD_ARGS[@]}" -t "sz_file_combined_consumer:${{ matrix.backend }}" .
 
       - name: "Smoke: image starts and reports a config error without an engine config"
