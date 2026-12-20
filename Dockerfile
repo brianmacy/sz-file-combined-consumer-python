@@ -1,16 +1,29 @@
 # syntax=docker/dockerfile:1
 #
-# Combined Senzing file load + redo driver (Python) on the official runtime image.
+# Combined Senzing file load + redo driver (Python).
 #
-#   docker build -t brian/sz_file_combined_consumer .                        # both DB backends
-#   docker build --build-arg WITH_MSSQL=0    -t brian/sz_file_combined_consumer:pg    .
-#   docker build --build-arg WITH_POSTGRES=0 -t brian/sz_file_combined_consumer:mssql .
+# The image is built on a plain Debian base with the senzingsdk-runtime package
+# installed from the Senzing apt repository, the way the official
+# senzing/senzingsdk-runtime image is built. It does not use a Senzing-published
+# image: those are for evaluation, and their OS patches follow Senzing's
+# schedule, not yours. Point BASE_IMAGE at your own patched base for production.
 #
-# Keep the engine config and the runtime image on the SAME Senzing version: a
+# Installing Senzing means accepting the Senzing End User License Agreement
+# (https://senzing.com/end-user-license-agreement/). The build stops unless you
+# pass SENZING_ACCEPT_EULA=I_ACCEPT_THE_SENZING_EULA.
+#
+#   docker build --build-arg SENZING_ACCEPT_EULA=I_ACCEPT_THE_SENZING_EULA \
+#     -t brian/sz_file_combined_consumer .                                   # both DB backends
+#   docker build --build-arg SENZING_ACCEPT_EULA=I_ACCEPT_THE_SENZING_EULA \
+#     --build-arg WITH_MSSQL=0    -t brian/sz_file_combined_consumer:pg    .
+#   docker build --build-arg SENZING_ACCEPT_EULA=I_ACCEPT_THE_SENZING_EULA \
+#     --build-arg WITH_POSTGRES=0 -t brian/sz_file_combined_consumer:mssql .
+#
+# Keep the engine config and SENZING_VERSION on the SAME Senzing version: a
 # config written by a newer engine referencing plugins absent in an older
 # runtime fails at redo time with SENZ0087.
 
-ARG BASE_IMAGE=senzing/senzingsdk-runtime:4.4.1
+ARG BASE_IMAGE=debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 FROM ${BASE_IMAGE}
 ARG BASE_IMAGE
 RUN echo "Building from base image: ${BASE_IMAGE}"
@@ -21,9 +34,30 @@ LABEL org.opencontainers.image.title="sz_file_combined_consumer" \
 
 USER root
 
+# Senzing runtime from the Senzing apt repository. SENZING_VERSION pins the
+# package; set it empty for the newest release.
+ARG SENZING_ACCEPT_EULA
+ARG SENZING_VERSION=4.5.0-26320
+ARG SENZING_APT_REPOSITORY_NAME=senzingrepo_2.0.1-1_all.deb
+ARG SENZING_APT_REPOSITORY_URL=https://senzing-production-apt.s3.amazonaws.com
+RUN if [ "${SENZING_ACCEPT_EULA}" != "I_ACCEPT_THE_SENZING_EULA" ]; then \
+        echo "ERROR: pass --build-arg SENZING_ACCEPT_EULA=I_ACCEPT_THE_SENZING_EULA to accept the Senzing EULA" >&2; exit 1; fi \
+ && apt-get update \
+ && apt-get -y install --no-install-recommends ca-certificates wget \
+ && wget -qO "/tmp/${SENZING_APT_REPOSITORY_NAME}" "${SENZING_APT_REPOSITORY_URL}/${SENZING_APT_REPOSITORY_NAME}" \
+ && apt-get -y install --no-install-recommends "/tmp/${SENZING_APT_REPOSITORY_NAME}" \
+ && rm -f "/tmp/${SENZING_APT_REPOSITORY_NAME}" \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
+      libpq5 "senzingsdk-runtime${SENZING_VERSION:+=${SENZING_VERSION}}" \
+ && apt-get -y clean \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV LD_LIBRARY_PATH=/opt/senzing/er/lib
+
 # Backend selection (build-time). Default = both on. At least one is required.
-# libpostgresqlplugin.so reaches PostgreSQL via libpq5 (preinstalled in the base
-# image); libmssqlplugin.so reaches SQL Server via the Microsoft ODBC driver
+# libpostgresqlplugin.so reaches PostgreSQL via libpq5 (installed with the
+# runtime above); libmssqlplugin.so reaches SQL Server via the Microsoft ODBC driver
 # (installed here from the Debian 13 / trixie MS repo). Debian's own unixODBC is
 # built with --enable-fastvalidate — keep it; do NOT substitute Microsoft's
 # Ubuntu unixODBC build (~10x slower under many engine threads).

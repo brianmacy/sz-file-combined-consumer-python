@@ -61,12 +61,19 @@ address and SSN (which enqueues redo), one blank line, one record with an
 unregistered data source and one non-JSON line (both land in the reject file).
 It needs a repository with the `TEST` data source registered.
 
-Docker (base image `senzing/senzingsdk-runtime`; `WITH_POSTGRES` / `WITH_MSSQL`
-select the DB-driver closure, default both):
+Docker: the image starts from a plain Debian 13 base (`BASE_IMAGE`) and installs
+the `senzingsdk-runtime` package from the Senzing apt repository, pinned by
+`SENZING_VERSION`. It does not use a Senzing-published image; for production,
+point `BASE_IMAGE` at your own patched base. Installing the package means
+accepting the [Senzing EULA](https://senzing.com/end-user-license-agreement/),
+so the build needs `SENZING_ACCEPT_EULA`. `WITH_POSTGRES` / `WITH_MSSQL` select
+the DB-driver closure, default both:
 
 ```console
-docker build -t brian/sz_file_combined_consumer .
-docker build --build-arg WITH_MSSQL=0 -t brian/sz_file_combined_consumer:pg .
+docker build --build-arg SENZING_ACCEPT_EULA=I_ACCEPT_THE_SENZING_EULA \
+  -t brian/sz_file_combined_consumer .
+docker build --build-arg SENZING_ACCEPT_EULA=I_ACCEPT_THE_SENZING_EULA \
+  --build-arg WITH_MSSQL=0 -t brian/sz_file_combined_consumer:pg .
 docker run --rm -v /data:/data \
   -e SENZING_ENGINE_CONFIGURATION_JSON \
   -e SENZING_INPUT_FILE=/data/records.jsonl \
@@ -201,7 +208,8 @@ subprocess for SIGTERM / teardown / exit-code paths. It skips (with the reason)
 when `SENZING_ENGINE_CONFIGURATION_JSON` is unset.
 
 CI (`.github/workflows/ci.yml`): ruff + mypy → unit matrix (3.10/3.12/3.13) →
-integration on `senzing/senzingsdk-runtime` + PostgreSQL with coverage → Docker
+integration on Debian 13 with the Senzing packages installed from the Senzing
+apt repository (`.github/actions/install-senzing`) + PostgreSQL with coverage → Docker
 build matrix (postgres / mssql / both). `security.yml` runs pip-audit and
 bandit daily; `codeql.yml` runs CodeQL; Dependabot covers pip, GitHub Actions
 and Docker.
