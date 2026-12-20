@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The Docker image and the CI integration job no longer use the Senzing-published
+  `senzing/senzingsdk-runtime` image. Both start from `debian:13-slim` and install
+  `senzingsdk-runtime` (4.5.0) from the Senzing apt repository; CI does it through
+  the local `.github/actions/install-senzing` action. `docker build` now needs
+  `--build-arg SENZING_ACCEPT_EULA=I_ACCEPT_THE_SENZING_EULA`.
+- The package no longer depends on the `senzing` package from PyPI. The Senzing
+  Python SDK (`senzing`, `senzing_core`) comes from the installed
+  `senzingsdk-runtime` under `/opt/senzing/er/sdk/python`, so it always matches
+  the engine. CI's lint and unit jobs install the runtime and add that directory
+  with a `.pth` file.
+
 ## [0.1.1] - 2026-09-24
 
 No behaviour change; CI and code-quality only.

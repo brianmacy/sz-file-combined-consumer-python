@@ -27,13 +27,15 @@ redo tail. Here the same capacity flows to whichever work exists, and a batch
 
 ## Install
 
-The driver needs the Senzing runtime (`libSz` + the native Python binding
-`senzing_core`, shipped under `/opt/senzing/er/sdk/python` by
-`senzingsdk-tools`). The abstract `senzing` SDK comes from PyPI.
+The driver needs the Senzing runtime: `libSz` and the Senzing Python SDK
+(`senzing` and the native binding `senzing_core`), both shipped by the
+`senzingsdk-runtime` package under `/opt/senzing/er/sdk/python`. Nothing
+Senzing comes from PyPI; the `senzing` packages there are not the SDK that
+matches your installed engine.
 
 ```console
 pip install .                                    # or: pip install -e '.[dev]'
-export PYTHONPATH=/opt/senzing/er/sdk/python     # senzing_core (Linux runtime)
+export PYTHONPATH=/opt/senzing/er/sdk/python     # senzing + senzing_core (Linux runtime)
 export LD_LIBRARY_PATH=/opt/senzing/er/lib
 export SENZING_ENGINE_CONFIGURATION_JSON='{"PIPELINE":{...},"SQL":{"CONNECTION":"..."}}'
 ```
@@ -61,12 +63,19 @@ address and SSN (which enqueues redo), one blank line, one record with an
 unregistered data source and one non-JSON line (both land in the reject file).
 It needs a repository with the `TEST` data source registered.
 
-Docker (base image `senzing/senzingsdk-runtime`; `WITH_POSTGRES` / `WITH_MSSQL`
-select the DB-driver closure, default both):
+Docker: the image starts from a plain Debian 13 base (`BASE_IMAGE`) and installs
+the `senzingsdk-runtime` package from the Senzing apt repository, pinned by
+`SENZING_VERSION`. It does not use a Senzing-published image; for production,
+point `BASE_IMAGE` at your own patched base. Installing the package means
+accepting the [Senzing EULA](https://senzing.com/end-user-license-agreement/),
+so the build needs `SENZING_ACCEPT_EULA`. `WITH_POSTGRES` / `WITH_MSSQL` select
+the DB-driver closure, default both:
 
 ```console
-docker build -t brian/sz_file_combined_consumer .
-docker build --build-arg WITH_MSSQL=0 -t brian/sz_file_combined_consumer:pg .
+docker build --build-arg SENZING_ACCEPT_EULA=I_ACCEPT_THE_SENZING_EULA \
+  -t brian/sz_file_combined_consumer .
+docker build --build-arg SENZING_ACCEPT_EULA=I_ACCEPT_THE_SENZING_EULA \
+  --build-arg WITH_MSSQL=0 -t brian/sz_file_combined_consumer:pg .
 docker run --rm -v /data:/data \
   -e SENZING_ENGINE_CONFIGURATION_JSON \
   -e SENZING_INPUT_FILE=/data/records.jsonl \
@@ -181,7 +190,9 @@ if the per-allocation mmap cost outweighs the RSS benefit. Do **not**
 ## Development
 
 ```console
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e '.[dev]' senzing-core
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e '.[dev]'
+# The Senzing Python SDK from the installed runtime, not from PyPI:
+echo /opt/senzing/er/sdk/python > "$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/senzing-sdk.pth"
 .venv/bin/ruff format --check . && .venv/bin/ruff check . && .venv/bin/mypy
 .venv/bin/pytest tests/unit                      # pure logic, no engine
 
@@ -201,7 +212,8 @@ subprocess for SIGTERM / teardown / exit-code paths. It skips (with the reason)
 when `SENZING_ENGINE_CONFIGURATION_JSON` is unset.
 
 CI (`.github/workflows/ci.yml`): ruff + mypy → unit matrix (3.10/3.12/3.13) →
-integration on `senzing/senzingsdk-runtime` + PostgreSQL with coverage → Docker
+integration on Debian 13 with the Senzing packages installed from the Senzing
+apt repository (`.github/actions/install-senzing`) + PostgreSQL with coverage → Docker
 build matrix (postgres / mssql / both). `security.yml` runs pip-audit and
 bandit daily; `codeql.yml` runs CodeQL; Dependabot covers pip, GitHub Actions
 and Docker.
